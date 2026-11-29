@@ -93,6 +93,32 @@ struct PomodoroEngineTests {
     }
 }
 
+/// Reading without touching anything goes idle; "I wasn't away" gives back the time (#46).
+@MainActor
+struct IdleTests {
+    @Test func wasNotAwayKeepsIdleTimeAsWork() {
+        let engine = PomodoroEngine()
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        var clock = t0
+        var lastInput = t0
+        engine.now = { clock }
+        engine.secondsSinceLastInput = { clock.timeIntervalSince(lastInput) }
+        engine.isAway = { false }
+        engine.reset()
+        #expect(engine.idleWorkDeadline == nil)
+        clock += engine.idleSeconds + 120   // read a page for 7 minutes
+        engine.tick()
+        #expect(engine.state == .idle)
+        lastInput = clock                   // moved the mouse
+        engine.tick()
+        #expect(engine.state == .working(deadline: clock + engine.workSeconds))
+        #expect(engine.idleWorkDeadline == t0 + engine.workSeconds)
+        engine.keepIdleAsWork()
+        #expect(engine.state == .working(deadline: t0 + engine.workSeconds))
+        #expect(engine.idleWorkDeadline == nil)
+    }
+}
+
 /// A fake calendar: one event whose break comes due at `breakAt` and which runs over `meeting`, each claimed once.
 @MainActor
 private final class FakeSchedule: MeetingSchedule {
