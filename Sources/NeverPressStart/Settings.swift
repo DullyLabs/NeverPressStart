@@ -102,6 +102,32 @@ final class LoginItem: ObservableObject {
     }
 }
 
+/// Parses typed numbers for NumberRow and DurationRow, clamping to the allowed range.
+enum TypedNumber {
+    /// The typed whole number clamped to `range`, or nil when it isn't a number. Empty counts as `empty`.
+    static func parse(_ text: String, empty: Int? = nil) -> Double? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty { return empty.map(Double.init) }
+        // In Double: a huge typed number must clamp, not overflow Int.
+        return Double(text).flatMap { $0.isNaN ? nil : $0.rounded() }
+    }
+
+    static func clamp(_ number: Double, to range: ClosedRange<Int>) -> Int {
+        Int(min(max(number, Double(range.lowerBound)), Double(range.upperBound)))
+    }
+
+    /// Shift-click steps 10x, per the HIG's macOS stepper guidance. Read from the click, not the live keyboard.
+    static var stepMultiplier: Int { NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? 10 : 1 }
+}
+
+/// A typed value outside the range is clamped, with a caption naming the range.
+private struct RangeHint: View {
+    let text: String?
+    var body: some View {
+        if let text { Text(text).font(.caption).foregroundStyle(.secondary) }
+    }
+}
+
 struct NumberRow: View {
     let title: String
     let range: ClosedRange<Int>
@@ -109,6 +135,9 @@ struct NumberRow: View {
     var unit: String?
     var disabled = false
     @AppStorage private var value: Int
+    // Typed text is a draft, saved on Return, Tab or closing the window.
+    @State private var text = ""
+    @State private var hint: String?
     @FocusState private var focused: Bool
 
     init(_ title: String, key: String, default defaultValue: Int, range: ClosedRange<Int>,
@@ -122,31 +151,46 @@ struct NumberRow: View {
                   step: setting.step, unit: "min", disabled: setting.envOverride != nil)
     }
 
+    private var rangeText: String { "\(range.lowerBound)–\(range.upperBound)" + (unit.map { " \($0)" } ?? "") }
+
     var body: some View {
         LabeledContent(title) {
-            HStack(spacing: 4) {
-                TextField(title, value: $value, format: .number)
-                    .labelsHidden()
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 48)
-                    .focused($focused)
-                    .onSubmit(commit)
-                // Shift-click steps 10x, per the HIG's macOS stepper guidance.
-                Stepper(title, onIncrement: { nudge(1) }, onDecrement: { nudge(-1) })
-                    .labelsHidden()
-                if let unit { Text(unit) }
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 4) {
+                    TextField(title, text: $text)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 48)
+                        .focused($focused)
+                        .onSubmit(commit)
+                        .help(rangeText)
+                    Stepper(title, onIncrement: { nudge(1) }, onDecrement: { nudge(-1) })
+                        .labelsHidden()
+                    if let unit { Text(unit) }
+                }
+                RangeHint(text: hint)
             }
         }
         .disabled(disabled)
+        .onAppear(perform: show)
+        .onChange(of: value, show)
         // Clamp on commit, not per keystroke, so e.g. "30" can be typed into a 5...480 field.
         .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
     }
 
-    private func commit() { value = min(max(value, range.lowerBound), range.upperBound) }
+    private func show() { text = String(value) }
+
+    private func commit() {
+        guard let typed = TypedNumber.parse(text) else { return show() }
+        value = TypedNumber.clamp(typed, to: range)
+        hint = Double(value) == typed ? nil : "Allowed: \(rangeText)"
+        show()
+    }
 
     private func nudge(_ direction: Int) {
-        value += direction * step * (NSEvent.modifierFlags.contains(.shift) ? 10 : 1)
-        commit()
+        value = TypedNumber.clamp(Double(value + direction * step * TypedNumber.stepMultiplier), to: range)
+        hint = nil
+        show()
     }
 }
 
@@ -158,8 +202,9 @@ struct DurationRow: View {
     let range: ClosedRange<Int>
     var step = 1
     @AppStorage private var value: Int
-    @State private var minutes = 0
-    @State private var seconds = 0
+    @State private var minutes = ""
+    @State private var seconds = ""
+    @State private var hint: String?
     @FocusState private var focus: Field?
 
     init(_ title: String, key: String, default defaultValue: Int, range: ClosedRange<Int>, step: Int = 1) {
@@ -169,14 +214,16 @@ struct DurationRow: View {
 
     var body: some View {
         LabeledContent(title) {
-            HStack(spacing: 4) {
-                field("\(title) minutes", $minutes, .minutes)
-                Text("min")
-                field("\(title) seconds", $seconds, .seconds)
-                Text("sec")
-                // Shift-click steps 10x, per the HIG's macOS stepper guidance.
-                Stepper(title, onIncrement: { nudge(1) }, onDecrement: { nudge(-1) })
-                    .labelsHidden()
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 4) {
+                    field("\(title) minutes", $minutes, .minutes)
+                    Text("min")
+                    field("\(title) seconds", $seconds, .seconds)
+                    Text("sec")
+                    Stepper(title, onIncrement: { nudge(1) }, onDecrement: { nudge(-1) })
+                        .labelsHidden()
+                }
+                RangeHint(text: hint)
             }
         }
         .onAppear(perform: split)
@@ -185,29 +232,38 @@ struct DurationRow: View {
         .onChange(of: focus) { commit() }
     }
 
-    private func field(_ label: String, _ number: Binding<Int>, _ id: Field) -> some View {
-        TextField(label, value: number, format: .number)
+    private func field(_ label: String, _ text: Binding<String>, _ id: Field) -> some View {
+        TextField(label, text: text)
             .labelsHidden()
             .multilineTextAlignment(.trailing)
             .frame(width: 36)
             .focused($focus, equals: id)
             .onSubmit(commit)
+            .help("\(range.lowerBound)–\(range.upperBound) sec")
     }
 
-    static func total(minutes: Int, seconds: Int, in range: ClosedRange<Int>) -> Int {
-        // In Double: a huge typed number must clamp, not overflow Int.
-        Int(min(max(Double(minutes) * 60 + Double(seconds), Double(range.lowerBound)), Double(range.upperBound)))
+    /// Total seconds typed, unclamped; an empty field counts as 0, anything else that isn't a number is nil.
+    static func total(minutes: String, seconds: String) -> Double? {
+        guard let m = TypedNumber.parse(minutes, empty: 0), let s = TypedNumber.parse(seconds, empty: 0) else { return nil }
+        return m * 60 + s
     }
 
-    private func split() { (minutes, seconds) = value.quotientAndRemainder(dividingBy: 60) }
+    private func split() {
+        let (m, s) = value.quotientAndRemainder(dividingBy: 60)
+        (minutes, seconds) = (String(m), String(s))
+    }
 
     private func commit() {
-        value = Self.total(minutes: minutes, seconds: seconds, in: range)
+        guard let typed = Self.total(minutes: minutes, seconds: seconds) else { return split() }
+        value = TypedNumber.clamp(typed, to: range)
+        hint = Double(value) == typed ? nil : "Allowed: \(range.lowerBound)–\(range.upperBound) sec"
         split()
     }
 
     private func nudge(_ direction: Int) {
-        value = Self.total(minutes: 0, seconds: value + direction * step * (NSEvent.modifierFlags.contains(.shift) ? 10 : 1), in: range)
+        value = TypedNumber.clamp(Double(value + direction * step * TypedNumber.stepMultiplier), to: range)
+        hint = nil
+        split()
     }
 }
 

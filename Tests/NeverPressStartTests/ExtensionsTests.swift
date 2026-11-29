@@ -146,11 +146,12 @@ struct ExtensionsTests {
 
     @Test func durationRowCombinesMinutesAndSeconds() {
         let range = BreakChime.secondsRange
-        #expect(DurationRow.total(minutes: 1, seconds: 30, in: range) == 90)
-        #expect(DurationRow.total(minutes: 0, seconds: 90, in: range) == 90)
-        #expect(DurationRow.total(minutes: 0, seconds: 0, in: range) == 5)
-        #expect(DurationRow.total(minutes: 120, seconds: 0, in: range) == 3600)
-        #expect(DurationRow.total(minutes: .max, seconds: .max, in: range) == 3600)
+        #expect(DurationRow.total(minutes: "1", seconds: "30") == 90)
+        #expect(DurationRow.total(minutes: "", seconds: " 90 ") == 90)
+        #expect(DurationRow.total(minutes: "1", seconds: "abc") == nil)
+        #expect(TypedNumber.clamp(DurationRow.total(minutes: "0", seconds: "0")!, to: range) == 5)
+        #expect(TypedNumber.clamp(DurationRow.total(minutes: "120", seconds: "0")!, to: range) == 3600)
+        #expect(TypedNumber.clamp(DurationRow.total(minutes: String(repeating: "9", count: 40), seconds: "0")!, to: range) == 3600)
     }
 
     @Test func chimeIsCancelledWhenOverlayHides() {
