@@ -48,6 +48,7 @@ final class PomodoroEngine: NSObject {
     /// Restoring it counts the idle time as work, for reading or watching without input.
     private(set) var idleWorkDeadline: Date?
     private var deadlineBeforeIdle: Date?
+    private var breakEndBeforeIdle: Date?
     /// The snooze is for a calendar event, not the user's long snooze.
     private var snoozedForMeeting = false
     private var timer: Timer?
@@ -97,7 +98,7 @@ final class PomodoroEngine: NSObject {
     /// "I wasn't away": go back to the period that idle cut short, as if the idle time was work.
     func keepIdleAsWork() {
         guard let deadline = idleWorkDeadline else { return }
-        lastBreakEnd = nil
+        lastBreakEnd = breakEndBeforeIdle
         transition(to: .working(deadline: deadline), reason: "idle counted as work by user")
     }
 
@@ -153,6 +154,7 @@ final class PomodoroEngine: NSObject {
             } else if idle >= idleSeconds {
                 idleIsBreak = true
                 deadlineBeforeIdle = deadline
+                breakEndBeforeIdle = lastBreakEnd
                 transition(to: .idle, reason: "no input for \(Int(idle))s, counting as a break")
             } else if deadline <= now {
                 transition(to: .overlay(since: now), reason: "work period finished")
@@ -165,6 +167,7 @@ final class PomodoroEngine: NSObject {
                 _ = meetings?.claimBreak(now: now)   // events coming up during the break count as having had it
             }
         case .idle:
+            if isAway() { idleIsBreak = false }   // locked during the idle: away, not reading
             if !isAway() && secondsSinceLastInput() < idleSeconds {
                 startWork(workSeconds, reason: "input resumed after idle")
                 if idleIsBreak {
