@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     )
     private var statusItem: NSStatusItem!
     private let pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
+    private let keepIdleItem = NSMenuItem(title: "", action: #selector(keepIdleAsWork), keyEquivalent: "")
     private let longSnoozeItem = NSMenuItem(title: "", action: #selector(longSnooze), keyEquivalent: "")
     private lazy var settingsWindow = SettingsWindowController()
     private let focusField = NSTextField()
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
 
         let menu = NSMenu()
         menu.addItem(makeFocusItem())
+        menu.addItem(keepIdleItem)
         menu.addItem(pauseItem)
         menu.addItem(NSMenuItem(title: "Take break now", action: #selector(breakNow), keyEquivalent: ""))
         menu.addItem(longSnoozeItem)
@@ -135,6 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        keepIdleItem.isHidden = engine.idleWorkDeadline == nil
+        if let deadline = engine.idleWorkDeadline {
+            keepIdleItem.title = "I wasn’t away: back to \(Self.mmss(deadline.timeIntervalSinceNow))"
+        }
         longSnoozeItem.title = "Snooze \(Self.duration(engine.longSnoozeSeconds))"
         focusAtOpen = focus
         focusField.stringValue = focus   // the break screen may have changed it
@@ -203,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     }
 
     @objc private func togglePause() { engine.togglePause() }
+    @objc private func keepIdleAsWork() { engine.keepIdleAsWork() }
     @objc private func reset() { engine.reset() }
     @objc private func breakNow() { engine.breakNow() }
     @objc private func longSnooze() { engine.longSnooze() }

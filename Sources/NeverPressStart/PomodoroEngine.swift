@@ -18,7 +18,7 @@ protocol MeetingSchedule: AnyObject {
 }
 
 /// Work timer state machine: working -> overlay -> working.
-/// Idle, sleep and screen lock count as a break taken and reset the timer.
+/// Idle, sleep and screen lock count as a break taken and reset the timer; an idle break can be taken back.
 @MainActor
 final class PomodoroEngine: NSObject {
     enum State: Equatable {
@@ -44,6 +44,10 @@ final class PomodoroEngine: NSObject {
     private(set) var lastBreakEnd: Date?
     /// The idle state came from no input (a real break), not a lock or screen sleep.
     private var idleIsBreak = false
+    /// The deadline the period had before an idle break, until the next state change.
+    /// Restoring it counts the idle time as work, for reading or watching without input.
+    private(set) var idleWorkDeadline: Date?
+    private var deadlineBeforeIdle: Date?
     /// The snooze is for a calendar event, not the user's long snooze.
     private var snoozedForMeeting = false
     private var timer: Timer?
@@ -90,6 +94,13 @@ final class PomodoroEngine: NSObject {
         }
     }
 
+    /// "I wasn't away": go back to the period that idle cut short, as if the idle time was work.
+    func keepIdleAsWork() {
+        guard let deadline = idleWorkDeadline else { return }
+        lastBreakEnd = nil
+        transition(to: .working(deadline: deadline), reason: "idle counted as work by user")
+    }
+
     func reset() { startWork(workSeconds, reason: "reset by user") }
     func breakNow() { transition(to: .overlay(since: now()), reason: "break requested by user") }
     func backToWork() {
@@ -116,6 +127,7 @@ final class PomodoroEngine: NSObject {
         guard newState != state else { return }
         log("\(Self.name(of: state)) -> \(Self.name(of: newState)): \(reason)")
         awaySince = nil
+        idleWorkDeadline = nil
         state = newState
         onStateChange?(newState)
     }
@@ -140,6 +152,7 @@ final class PomodoroEngine: NSObject {
                 }
             } else if idle >= idleSeconds {
                 idleIsBreak = true
+                deadlineBeforeIdle = deadline
                 transition(to: .idle, reason: "no input for \(Int(idle))s, counting as a break")
             } else if deadline <= now {
                 transition(to: .overlay(since: now), reason: "work period finished")
@@ -153,8 +166,11 @@ final class PomodoroEngine: NSObject {
             }
         case .idle:
             if !isAway() && secondsSinceLastInput() < idleSeconds {
-                if idleIsBreak { lastBreakEnd = now }
                 startWork(workSeconds, reason: "input resumed after idle")
+                if idleIsBreak {
+                    lastBreakEnd = now
+                    idleWorkDeadline = deadlineBeforeIdle
+                }
             }
         case .snoozed(let until):
             if until <= now {
