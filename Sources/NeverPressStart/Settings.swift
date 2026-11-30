@@ -252,7 +252,7 @@ struct StringListEditor: View {
 }
 
 /// A row in the Extensions list: title, summary and On/Off, opening the extension's page.
-private struct ExtensionRow: View {
+struct ExtensionRow: View {
     let ext: any OverlayExtension
     @AppStorage private var isOn: Bool
 
@@ -266,7 +266,7 @@ private struct ExtensionRow: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(ext.title)
-                    Text(ext.summary).foregroundStyle(.secondary).lineLimit(1)
+                    Text(ext.summary).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text(isOn ? "On" : "Off").foregroundStyle(.secondary)
@@ -354,7 +354,7 @@ private struct ExtensionsPane: View {
                 }
             }
         }
-        .frame(width: 420, height: 320)   // same size for the list and every page, so the window doesn't jump
+        .frame(width: 420, height: 480)   // fits every wrapped row; same size for the list and every page, so the window doesn't jump
     }
 }
 
