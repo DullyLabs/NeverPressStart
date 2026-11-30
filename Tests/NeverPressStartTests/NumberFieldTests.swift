@@ -32,7 +32,7 @@ extension SettingsTests {
         }
 
         /// Opens Settings, types `text` into Work period, presses Return or Tab, then closes the window.
-        private func enterWorkPeriod(_ text: String, tab: Bool = false, beforeCommit: () -> Void = {}) throws {
+        private func enterWorkPeriod(_ text: String, tab: Bool = false, commit: Bool = true, beforeCommit: () -> Void = {}) throws {
             let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 400),
                                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -45,13 +45,18 @@ extension SettingsTests {
             (field.currentEditor() as? NSTextView)?.selectAll(nil)
             text.forEach { press(String($0), keyCode: 0, in: window) }
             beforeCommit()
-            tab ? press("\t", keyCode: 48, in: window) : press("\r", keyCode: 36, in: window)
+            if commit { tab ? press("\t", keyCode: 48, in: window) : press("\r", keyCode: 36, in: window) }
             window.performClose(nil)
             settle()
         }
 
         @Test func enteredThenReturnIsSaved() throws {
             try enterWorkPeriod("15")
+            #expect(UserDefaults.standard.integer(forKey: key) == 15)
+        }
+
+        @Test func enteredThenWindowClosedIsSaved() throws {
+            try enterWorkPeriod("15", commit: false)
             #expect(UserDefaults.standard.integer(forKey: key) == 15)
         }
 

@@ -174,8 +174,11 @@ struct NumberRow: View {
         .disabled(disabled)
         .onAppear(perform: show)
         .onChange(of: value, show)
+        // The caption stays until the user edits the text again, even after the field loses focus.
+        .onChange(of: text) { _, text in if text != String(value) { hint = nil } }
         // Clamp on commit, not per keystroke, so e.g. "30" can be typed into a 5...480 field.
         .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in commit() }
     }
 
     private func show() { text = String(value) }
@@ -183,7 +186,7 @@ struct NumberRow: View {
     private func commit() {
         guard let typed = TypedNumber.parse(text) else { return show() }
         value = TypedNumber.clamp(typed, to: range)
-        hint = Double(value) == typed ? nil : "Allowed: \(rangeText)"
+        if Double(value) != typed { hint = "Allowed: \(rangeText)" }
         show()
     }
 
@@ -228,8 +231,11 @@ struct DurationRow: View {
         }
         .onAppear(perform: split)
         .onChange(of: value, split)
+        .onChange(of: minutes) { clearHintIfEdited() }
+        .onChange(of: seconds) { clearHintIfEdited() }
         // Commit on leaving a field, so typing 90 seconds becomes 1 min 30 sec.
         .onChange(of: focus) { commit() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in commit() }
     }
 
     private func field(_ label: String, _ text: Binding<String>, _ id: Field) -> some View {
@@ -248,6 +254,10 @@ struct DurationRow: View {
         return m * 60 + s
     }
 
+    private func clearHintIfEdited() {
+        if Self.total(minutes: minutes, seconds: seconds) != Double(value) { hint = nil }
+    }
+
     private func split() {
         let (m, s) = value.quotientAndRemainder(dividingBy: 60)
         (minutes, seconds) = (String(m), String(s))
@@ -256,7 +266,7 @@ struct DurationRow: View {
     private func commit() {
         guard let typed = Self.total(minutes: minutes, seconds: seconds) else { return split() }
         value = TypedNumber.clamp(typed, to: range)
-        hint = Double(value) == typed ? nil : "Allowed: \(range.lowerBound)–\(range.upperBound) sec"
+        if Double(value) != typed { hint = "Allowed: \(range.lowerBound)–\(range.upperBound) sec" }
         split()
     }
 
@@ -464,8 +474,6 @@ final class SettingsWindowController: NSWindowController {
         super.init(window: window)
         NotificationCenter.default.addObserver(
             self, selector: #selector(becameKey), name: NSWindow.didBecomeKeyNotification, object: window)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(willClose), name: NSWindow.willCloseNotification, object: window)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -478,7 +486,4 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func becameKey() { loginItem.refresh() }
-
-    /// Ends editing so a typed value is committed (and clamped) when the window closes.
-    @objc private func willClose() { window?.makeFirstResponder(nil) }
 }
