@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     private let keepIdleItem = NSMenuItem(title: "", action: #selector(keepIdleAsWork), keyEquivalent: "")
     private let longSnoozeItem = NSMenuItem(title: "", action: #selector(longSnooze), keyEquivalent: "")
     private lazy var settingsWindow = SettingsWindowController()
+    private var welcomeWindow: WelcomeWindowController?
     private let focusField = NSTextField()
     private var focusAtOpen = ""
     private var focus: String {
@@ -50,6 +51,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
 
         engine.start()
         NSApp.mainMenu = Self.mainMenu()
+        if Welcome.isFirstRun() { showWelcome() }
+    }
+
+    /// Opening the app again while it runs (Finder, Spotlight) shows the welcome window, so it's never silent.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWelcome()
+        return false
+    }
+
+    private func showWelcome() {
+        if case .overlay = engine.state { return }
+        if welcomeWindow?.window?.isVisible != true {   // rebuilt so a changed work period shows
+            welcomeWindow = WelcomeWindowController(workMinutes: Self.duration(engine.workSeconds)) { [weak self] in
+                self?.openSettings()
+            }
+        }
+        updateStatus()
+        welcomeWindow?.show()
     }
 
     /// Never shown (LSUIElement), but it routes ⌘Q, ⌘W and the edit shortcuts to the Settings window.
@@ -78,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     private func stateChanged(_ state: PomodoroEngine.State) {
         if case .overlay(let since) = state {
             overlay.show(since: since)
+            welcomeWindow?.close()
         } else {
             overlay.hide()
         }
@@ -95,13 +115,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     }
 
     private func updateStatus() {
+        switch engine.state {
+        case .working(let deadline): welcomeWindow?.timeLeft = Self.mmss(deadline.timeIntervalSinceNow)
+        case .paused(let remaining): welcomeWindow?.timeLeft = Self.mmss(remaining)
+        default: break
+        }
         if let event = upcomingEvent {
             setStatus(symbol: "calendar", text: CalendarEvents.menuBarText(event, now: Date()), showsFocus: false)
             return
         }
         switch engine.state {
         case .working(let deadline):
-            setStatus(symbol: nil, text: Self.mmss(deadline.timeIntervalSinceNow))
+            setStatus(symbol: "timer", text: Self.mmss(deadline.timeIntervalSinceNow))
         case .paused(let remaining):
             setStatus(symbol: "pause.fill", text: Self.mmss(remaining))
         case .idle, .asleep:
@@ -118,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         guard let button = statusItem.button else { return }
         button.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         button.title = [text, showsFocus ? FocusDisplay.displayed(focus) : ""].filter { !$0.isEmpty }.joined(separator: " ")
+        button.setAccessibilityLabel(["Never Press Start", text].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     private func makeFocusItem() -> NSMenuItem {
