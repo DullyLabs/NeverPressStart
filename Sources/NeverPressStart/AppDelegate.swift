@@ -3,7 +3,9 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSTextFieldDelegate {
     private let engine = PomodoroEngine()
+    private let reminder = BreakReminder()
     private lazy var overlay = OverlayController(
+        reminder: reminder,
         snoozeSeconds: { [weak self] in self?.engine.snoozeSeconds ?? 0 },
         onBackToWork: { [weak self] in self?.engine.backToWork() },
         onSnooze: { [weak self] in self?.engine.snooze() }
@@ -14,7 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     private let longSnoozeItem = NSMenuItem(title: "", action: #selector(longSnooze), keyEquivalent: "")
     private lazy var settingsWindow = SettingsWindowController()
     private let focusField = NSTextField()
+    private let reminderField = NSTextField()
     private var focusAtOpen = ""
+    private var reminderAtOpen = ""
     private var focus: String {
         get { UserDefaults.standard.string(forKey: FocusDisplay.currentKey) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: FocusDisplay.currentKey) }
@@ -26,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         statusItem.button?.imagePosition = .imageLeading
 
         let menu = NSMenu()
-        menu.addItem(makeFocusItem())
+        menu.addItem(makeFieldItem(focusField, placeholder: "Current focus", view: FocusItemView.self))
+        menu.addItem(makeFieldItem(reminderField, placeholder: "Remind me at next break", view: NSView.self))
         menu.addItem(keepIdleItem)
         menu.addItem(pauseItem)
         menu.addItem(NSMenuItem(title: "Take break now", action: #selector(breakNow), keyEquivalent: ""))
@@ -120,17 +125,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         button.title = [text, showsFocus ? FocusDisplay.displayed(focus) : ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    private func makeFocusItem() -> NSMenuItem {
-        focusField.placeholderString = "Current focus"
-        focusField.setAccessibilityLabel("Current focus")
-        focusField.usesSingleLineMode = true
-        focusField.stringValue = focus
-        focusField.delegate = self
-        focusField.frame = NSRect(x: 14, y: 4, width: 172, height: 22)
-        focusField.autoresizingMask = [.width]
-        let view = FocusItemView(frame: NSRect(x: 0, y: 0, width: 200, height: 30))
+    /// Only the focus field's view takes first responder when the menu opens.
+    private func makeFieldItem(_ field: NSTextField, placeholder: String, view viewType: NSView.Type) -> NSMenuItem {
+        field.placeholderString = placeholder
+        field.setAccessibilityLabel(placeholder)
+        field.usesSingleLineMode = true
+        field.delegate = self
+        field.frame = NSRect(x: 14, y: 4, width: 172, height: 22)
+        field.autoresizingMask = [.width]
+        let view = viewType.init(frame: NSRect(x: 0, y: 0, width: 200, height: 30))
         view.autoresizingMask = [.width]
-        view.addSubview(focusField)
+        view.addSubview(field)
         let item = NSMenuItem()
         item.view = view
         return item
@@ -143,18 +148,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         }
         longSnoozeItem.title = "Snooze \(Self.duration(engine.longSnoozeSeconds))"
         focusAtOpen = focus
-        focusField.stringValue = focus   // the break screen may have changed it
+        reminderAtOpen = reminder.text
+        focusField.stringValue = focus   // the break screen may have changed these
+        reminderField.stringValue = reminder.text
     }
 
     func menuDidClose(_ menu: NSMenu) {
         // The menu sometimes handles Esc itself, so it never reaches cancelOperation below.
-        if let event = NSApp.currentEvent, [.keyDown, .keyUp].contains(event.type), event.keyCode == 53 { cancelFocusEdit() }
+        if let event = NSApp.currentEvent, [.keyDown, .keyUp].contains(event.type), event.keyCode == 53 { cancelEdits() }
         focusField.stringValue = focus
+        reminderField.stringValue = reminder.text
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        guard let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView else { return }
-        focusEdited(editor)
+        guard let field = notification.object as? NSTextField,
+              let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView else { return }
+        edited(field, editor)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -162,13 +171,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         case #selector(NSResponder.insertNewline(_:)):
             break
         case #selector(NSResponder.cancelOperation(_:)):
-            cancelFocusEdit()
+            cancelEdits()
         case Selector(("noop:")):
             // Menu tracking never checks a main menu, so Cmd shortcuts arrive here as noop:.
             guard let event = NSApp.currentEvent, event.modifierFlags.contains(.command),
                   let action = Self.editActions[event.charactersIgnoringModifiers ?? ""] else { return false }
             textView.tryToPerform(action, with: nil)   // walks up to the window for undo:/redo:
-            focusEdited(textView)
+            if let field = control as? NSTextField { edited(field, textView) }
             return true
         default:
             return false
@@ -177,15 +186,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         return true
     }
 
-    private func focusEdited(_ editor: NSTextView) {
+    private func edited(_ field: NSTextField, _ editor: NSTextView) {
         guard !editor.hasMarkedText() else { return }   // let an IME finish composing first
-        focus = editor.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        updateStatus()
+        if field === reminderField {
+            reminder.text = editor.string
+        } else {
+            focus = editor.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            updateStatus()
+        }
     }
 
-    private func cancelFocusEdit() {
+    /// Esc closes the menu and discards the edits made while it was open.
+    private func cancelEdits() {
         focus = focusAtOpen
+        reminder.text = reminderAtOpen
         focusField.stringValue = focus
+        reminderField.stringValue = reminder.text
         updateStatus()
     }
 
