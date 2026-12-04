@@ -103,6 +103,8 @@ final class PomodoroEngine: NSObject {
     }
 
     func reset() { startWork(workSeconds, reason: "reset by user") }
+    /// One period of a chosen length; the saved Work period applies again from the next one.
+    func focus(for seconds: TimeInterval) { startWork(seconds, reason: "one-off focus by user") }
     func breakNow() { transition(to: .overlay(since: now()), reason: "break requested by user") }
     func backToWork() {
         lastBreakEnd = now()
