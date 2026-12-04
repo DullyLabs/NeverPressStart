@@ -159,6 +159,7 @@ final class OverlayController: NSObject {
     private let onSnooze: () -> Void
     private let snoozeSeconds: () -> TimeInterval
     private var extensions: [any OverlayExtension] = []   // enabled ones, fixed for the whole break
+    private let reminder: BreakReminder
     private lazy var escape = HotKey(keyCode: kVK_Escape) { [weak self] in self?.onBackToWork() }
     /// Global too, so Return works even when another app's window has keyboard focus.
     private lazy var returnKey = HotKey(keyCode: kVK_Return) { [weak self] in self?.onBackToWork() }
@@ -167,7 +168,9 @@ final class OverlayController: NSObject {
         self?.extensions.forEach { $0.undo() }
     }
 
-    init(snoozeSeconds: @escaping () -> TimeInterval, onBackToWork: @escaping () -> Void, onSnooze: @escaping () -> Void) {
+    init(reminder: BreakReminder, snoozeSeconds: @escaping () -> TimeInterval, onBackToWork: @escaping () -> Void,
+         onSnooze: @escaping () -> Void) {
+        self.reminder = reminder
         self.snoozeSeconds = snoozeSeconds
         self.onBackToWork = onBackToWork
         self.onSnooze = onSnooze
@@ -190,12 +193,13 @@ final class OverlayController: NSObject {
         if !isShowing {   // not on display-change rebuilds
             extensions = OverlayExtensions.all.filter(\.isEnabled)
             extensions.forEach { $0.overlayWillShow() }
+            reminder.overlayWillShow()
         }
         self.since = since
         windows.forEach { $0.orderOut(nil) }
         let snoozeMinutes = max(1, Int((snoozeSeconds() / 60).rounded()))
         windows = NSScreen.screens.map {
-            OverlayWindow(screen: $0, extensionViews: extensions.map { $0.makeOverlayView() },
+            OverlayWindow(screen: $0, extensionViews: [reminder.makeOverlayView()] + extensions.map { $0.makeOverlayView() },
                           onBackToWork: onBackToWork, onSnooze: onSnooze, snoozeMinutes: snoozeMinutes)
         }
         dismissKeys.forEach { $0.register() }   // global Esc, Return and ⌘Z grabs only while the overlay is up
