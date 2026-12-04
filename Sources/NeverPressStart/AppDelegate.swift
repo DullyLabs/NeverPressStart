@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         menu.addItem(pauseItem)
         menu.addItem(NSMenuItem(title: "Take break now", action: #selector(breakNow), keyEquivalent: ""))
         menu.addItem(longSnoozeItem)
+        menu.addItem(makeFocusForItem())
         menu.addItem(NSMenuItem(title: "Reset timer", action: #selector(reset), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
@@ -136,6 +137,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         return item
     }
 
+    /// "Focus for" > 25 / 40 / 60 min: one period of that length, without changing Settings.
+    private func makeFocusForItem() -> NSMenuItem {
+        let submenu = NSMenu()
+        for minutes in [25, 40, 60] {
+            let item = NSMenuItem(title: "\(minutes) min", action: #selector(focusFor(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = minutes
+            submenu.addItem(item)
+        }
+        let item = NSMenuItem(title: "Focus for", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
         keepIdleItem.isHidden = engine.idleWorkDeadline == nil
         if let deadline = engine.idleWorkDeadline {
@@ -211,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     @objc private func togglePause() { engine.togglePause() }
     @objc private func keepIdleAsWork() { engine.keepIdleAsWork() }
     @objc private func reset() { engine.reset() }
+    @objc private func focusFor(_ sender: NSMenuItem) { engine.focus(for: TimeInterval(sender.tag * 60)) }
     @objc private func breakNow() { engine.breakNow() }
     @objc private func longSnooze() { engine.longSnooze() }
     @objc private func openSettings() { settingsWindow.show() }

@@ -22,7 +22,8 @@ For the sandboxed Mac App Store variant, run `make APP=build/AppStore/NeverPress
 ## Behavior
 
 - The menu bar shows the time left as `mm:ss`. A pause glyph means paused, a moon means idle, "zzz" with a countdown means a long snooze, and a cup means you're on a break.
-- The menu has Pause/Resume, Take break now, Snooze 1 hour, Reset timer, Settings… (⌘,) and Quit.
+- The menu has Pause/Resume, Take break now, Snooze 1 hour, Focus for (25, 40 or 60 min), Reset timer, Settings… (⌘,) and Quit.
+- Focus for starts one work period of that length now. It doesn't change the Work period in Settings, so the next period after the break is back to the usual length.
 - The "Current focus" field at the top of the menu shows what you're working on next to the timer, cut to the first N characters (default 10, set by "Characters shown in menu bar" in Settings), for example `12:08 Article`. It updates as you type. Return closes the menu, Esc closes it and discards the edit. It's kept across relaunches.
 - Settings sets the work period, break snooze, idle threshold and long snooze (in minutes). Changes apply from the next period. The `FOCUS_*` variables below override them.
 - Settings has General and Extensions tabs. Extensions add optional content to the break overlay, below "Take a break".
