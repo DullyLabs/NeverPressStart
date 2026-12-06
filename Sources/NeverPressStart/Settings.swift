@@ -284,6 +284,8 @@ struct StringListEditor: View {
     let placeholder: String
     @State private var items: [String]
     @State private var draft = ""
+    @FocusState private var draftFocused: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     init(key: String, defaults: UserDefaults = .standard, placeholder: String) {
         (self.key, self.defaults, self.placeholder) = (key, defaults, placeholder)
@@ -295,7 +297,8 @@ struct StringListEditor: View {
         ForEach(Array(items.enumerated()), id: \.offset) { index, _ in
             HStack {
                 TextField(placeholder, text: Binding(get: { items.indices.contains(index) ? items[index] : "" },
-                                                     set: { if items.indices.contains(index) { items[index] = $0 } }))
+                                                     set: { if items.indices.contains(index) { items[index] = $0 } }),
+                          prompt: Text(placeholder))
                     .labelsHidden()
                 Button("Delete", systemImage: "minus.circle") { items.remove(at: index) }
                     .labelStyle(.iconOnly)
@@ -303,10 +306,21 @@ struct StringListEditor: View {
             }
         }
         HStack {
-            TextField(placeholder, text: $draft).labelsHidden().onSubmit(add)
+            // macOS forms show only `prompt` as placeholder text; the label stays as the VoiceOver name.
+            TextField(placeholder, text: $draft, prompt: Text(placeholder))
+                .labelsHidden()
+                .focused($draftFocused)
+                .onSubmit(add)
             Button("Add", action: add).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .onChange(of: items) { _, items in defaults.set(items, forKey: key) }
+        // Focus the add box on arrival so typing lands even if the first click only activates the window.
+        // Set after the push animation settles; focus set in onAppear is dropped by the navigation push.
+        .task {
+            try? await Task.sleep(for: .milliseconds(350))
+            draftFocused = isEnabled
+        }
+        .onChange(of: isEnabled) { _, enabled in draftFocused = enabled }
     }
 
     private func add() {
@@ -314,6 +328,7 @@ struct StringListEditor: View {
         guard !text.isEmpty else { return }
         items.append(text)
         draft = ""
+        draftFocused = true
     }
 }
 

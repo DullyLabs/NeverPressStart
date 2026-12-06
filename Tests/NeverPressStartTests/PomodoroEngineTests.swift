@@ -39,6 +39,19 @@ struct PomodoroEngineTests {
         guard case .working = engine.state else { Issue.record("expected working, got \(engine.state)"); return }
     }
 
+    /// "Focus for" runs one period of that length; the next one is the saved Work period again (#45).
+    @Test func focusForIsOneOff() {
+        let (engine, advance) = onBreak()
+        let workSeconds = engine.workSeconds
+        engine.focus(for: 2400)
+        #expect(engine.state == .working(deadline: engine.now() + 2400))
+        advance(2400)
+        engine.breakNow()
+        engine.backToWork()
+        #expect(engine.workSeconds == workSeconds)
+        #expect(engine.state == .working(deadline: engine.now() + workSeconds))
+    }
+
     @Test func sessionAwayState() {
         #expect(!PomodoroEngine.isAway(session: [:]))
         #expect(!PomodoroEngine.isAway(session: [kCGSessionOnConsoleKey as String: true]))
