@@ -11,6 +11,22 @@ enum Welcome {
         defaults.set(true, forKey: shownKey)
         return true
     }
+
+    /// What the window's countdown shows: the time left, or the state when no work countdown runs.
+    static func timeLeft(_ state: PomodoroEngine.State, now: Date = Date()) -> String? {
+        switch state {
+        case .working(let deadline): return mmss(deadline.timeIntervalSince(now))
+        case .paused(let remaining): return mmss(remaining)
+        case .snoozed(let until): return "Snoozed, \(mmss(until.timeIntervalSince(now)))"
+        case .idle, .asleep: return "Waiting for you to come back"
+        case .overlay: return nil
+        }
+    }
+
+    static func mmss(_ interval: TimeInterval) -> String {
+        let s = max(0, Int(interval.rounded(.up)))
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
 }
 
 @MainActor
@@ -37,7 +53,6 @@ private struct WelcomeView: View {
             .padding(.vertical, 4)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(model.timeLeft) left")
             Text("That's the countdown at the top right of your menu bar. When it reaches 0, a break screen covers your displays.")
             Text("Click the countdown for Pause, Snooze and Settings.")
             HStack {

@@ -121,11 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
     }
 
     private func updateStatus() {
-        switch engine.state {
-        case .working(let deadline): welcomeWindow?.timeLeft = Self.mmss(deadline.timeIntervalSinceNow)
-        case .paused(let remaining): welcomeWindow?.timeLeft = Self.mmss(remaining)
-        default: break
-        }
+        if let text = Welcome.timeLeft(engine.state) { welcomeWindow?.timeLeft = text }
         if let event = upcomingEvent {
             setStatus(symbol: "calendar", text: CalendarEvents.menuBarText(event, now: Date()), showsFocus: false)
             return
@@ -260,10 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         return "\(s) s"
     }
 
-    private static func mmss(_ interval: TimeInterval) -> String {
-        let s = max(0, Int(interval.rounded(.up)))
-        return String(format: "%02d:%02d", s / 60, s % 60)
-    }
+    private static func mmss(_ interval: TimeInterval) -> String { Welcome.mmss(interval) }
 
     @objc private func togglePause() { engine.togglePause() }
     @objc private func keepIdleAsWork() { engine.keepIdleAsWork() }
