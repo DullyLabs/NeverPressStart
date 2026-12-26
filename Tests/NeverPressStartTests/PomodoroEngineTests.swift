@@ -60,6 +60,25 @@ struct PomodoroEngineTests {
         guard case .working = engine.state else { Issue.record("expected working, got \(engine.state)"); return }
     }
 
+    @Test func startTimerSticksWhenLockedIsReportedWrongly() {
+        let engine = PomodoroEngine()
+        engine.isAway = { true }
+        engine.secondsSinceLastInput = { 0 }
+        engine.reset()
+        engine.tick()
+        #expect(engine.state == .idle)
+        engine.userSeen()
+        engine.reset()
+        for _ in 0..<3 { engine.tick() }
+        guard case .working = engine.state else { Issue.record("expected working, got \(engine.state)"); return }
+        engine.away(lock)
+        engine.tick()
+        #expect(engine.state == .idle)
+        engine.back(unlock)
+        engine.tick()
+        guard case .working = engine.state else { Issue.record("expected working, got \(engine.state)"); return }
+    }
+
     /// "Focus for" runs one period of that length; the next one is the saved Work period again (#45).
     @Test func focusForIsOneOff() {
         let (engine, advance) = onBreak()

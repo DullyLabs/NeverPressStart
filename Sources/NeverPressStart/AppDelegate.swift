@@ -196,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         startItem.isHidden = reason == nil
         pauseItem.isHidden = reason != nil
         resetItem.isHidden = reason != nil   // same as Start timer
+        engine.userSeen()
         longSnoozeItem.title = "Snooze \(Self.duration(engine.longSnoozeSeconds))"
         focusAtOpen = focus
         reminderAtOpen = reminder.text

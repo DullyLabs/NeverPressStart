@@ -64,6 +64,8 @@ final class PomodoroEngine: NSObject {
     var now: () -> Date = Date.init
     var secondsSinceLastInput: () -> TimeInterval = PomodoroEngine.systemSecondsSinceLastInput
     var isAway: () -> Bool = PomodoroEngine.systemIsAway
+    private var awayIsWrong = false
+    private var lastSeen = Date.distantPast
 
     func start() {
         log("config work=\(Int(workSeconds))s snooze=\(Int(snoozeSeconds))s idle=\(Int(idleSeconds))s longSnooze=\(Int(longSnoozeSeconds))s")
@@ -87,6 +89,11 @@ final class PomodoroEngine: NSObject {
     }
 
     // MARK: - User actions
+
+    func userSeen() {
+        lastSeen = now()
+        awayIsWrong = isAway()
+    }
 
     func togglePause() {
         switch state {
@@ -144,10 +151,13 @@ final class PomodoroEngine: NSObject {
     @objc func tick() {
         let before = state
         let now = now()
+        let reportedAway = isAway()
+        if !reportedAway { awayIsWrong = false }
+        let isAway = reportedAway && !awayIsWrong
+        let idle = min(secondsSinceLastInput(), now.timeIntervalSince(lastSeen))
         switch state {
         case .working(let deadline):
-            let idle = secondsSinceLastInput()
-            if isAway() {
+            if isAway {
                 idleIsBreak = false
                 transition(to: .idle, reason: "screen locked")
             } else if let end = meetings?.claimMeeting(now: now) {
@@ -175,8 +185,8 @@ final class PomodoroEngine: NSObject {
                 _ = meetings?.claimBreak(now: now)   // events coming up during the break count as having had it
             }
         case .idle:
-            if isAway() { idleIsBreak = false }   // locked during the idle: away, not reading
-            if !isAway() && secondsSinceLastInput() < idleSeconds {
+            if isAway { idleIsBreak = false }   // locked during the idle: away, not reading
+            if !isAway && idle < idleSeconds {
                 startWork(workSeconds, reason: "input resumed after idle")
                 if idleIsBreak {
                     lastBreakEnd = now
@@ -189,7 +199,7 @@ final class PomodoroEngine: NSObject {
             }
         case .asleep:
             // A cancelled sleep sends no wake notification.
-            if !isAway() && secondsSinceLastInput() < uptime() - asleepSince - Self.sleepGraceSeconds {
+            if !isAway && secondsSinceLastInput() < uptime() - asleepSince - Self.sleepGraceSeconds {
                 startWork(workSeconds, reason: "input after sleep, no wake notification")
             }
         case .paused:
@@ -199,6 +209,7 @@ final class PomodoroEngine: NSObject {
     }
 
     @objc func away(_ note: Notification) {
+        awayIsWrong = false
         switch state {
         case .working:
             idleIsBreak = false
@@ -219,6 +230,7 @@ final class PomodoroEngine: NSObject {
     }
 
     @objc func back(_ note: Notification) {
+        if note.name.rawValue == "com.apple.screenIsUnlocked" { awayIsWrong = isAway() }
         switch state {
         case .paused, .snoozed: return        // respect a manual pause or long snooze
         case .working where now().timeIntervalSince(lastWakeReset) < 2:
