@@ -26,7 +26,7 @@ final class PomodoroEngine: NSObject {
         case paused(remaining: TimeInterval)
         case idle                   // user away; waiting for input to start a fresh period
         case snoozed(until: Date)   // long snooze for calls/presentations; no idle or overlay
-        case asleep                 // system sleeping; frozen until wake, so no overlay flash on wake
+        case asleep                 // system sleeping; frozen until wake or later input, so no overlay flash on wake
         case overlay(since: Date)
     }
 
@@ -43,7 +43,7 @@ final class PomodoroEngine: NSObject {
     /// When the last break was dismissed or idle ended, so a meeting break right after one is skipped.
     private(set) var lastBreakEnd: Date?
     /// The idle state came from no input (a real break), not a lock or screen sleep.
-    private var idleIsBreak = false
+    private(set) var idleIsBreak = false
     /// The deadline the period had before an idle break, until the next state change.
     /// Restoring it counts the idle time as work, for reading or watching without input.
     private(set) var idleWorkDeadline: Date?
@@ -55,6 +55,12 @@ final class PomodoroEngine: NSObject {
     private var lastWakeReset = Date.distantPast
     /// When a lock or sleep began during the break; only an away period of at least `idleSeconds` ends it.
     private var awaySince: Date?
+    /// `uptime` when the system said it was going to sleep.
+    private var asleepSince: TimeInterval = 0
+    /// Apps can hold sleep back this long, so input before then doesn't mean the sleep was cancelled.
+    static let sleepGraceSeconds: TimeInterval = 30
+    /// Seconds awake since boot. Unlike `now`, it stops during sleep.
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var now: () -> Date = Date.init
     var secondsSinceLastInput: () -> TimeInterval = PomodoroEngine.systemSecondsSinceLastInput
     var isAway: () -> Bool = PomodoroEngine.systemIsAway
@@ -181,7 +187,12 @@ final class PomodoroEngine: NSObject {
             if until <= now {
                 startWork(workSeconds, reason: snoozedForMeeting ? "meeting finished" : "long snooze finished")
             }
-        case .paused, .asleep:
+        case .asleep:
+            // A cancelled sleep sends no wake notification.
+            if !isAway() && secondsSinceLastInput() < uptime() - asleepSince - Self.sleepGraceSeconds {
+                startWork(workSeconds, reason: "input after sleep, no wake notification")
+            }
+        case .paused:
             break
         }
         if state == before { onTick?() }   // a transition already triggered onStateChange
@@ -201,7 +212,9 @@ final class PomodoroEngine: NSObject {
         switch state {
         case .paused, .snoozed: break         // keep a manual pause or long snooze as is
         case .overlay: awaySince = awaySince ?? now()   // a short sleep must not skip the break
-        default: transition(to: .asleep, reason: "system going to sleep")
+        default:
+            asleepSince = uptime()
+            transition(to: .asleep, reason: "system going to sleep")
         }
     }
 
@@ -222,9 +235,12 @@ final class PomodoroEngine: NSObject {
         lastWakeReset = now()
     }
 
-    /// kCGAnyInputEventType from the HID system state; readable without any TCC permission.
+    /// kCGAnyInputEventType; readable without any TCC permission.
+    /// The session state adds input posted by software, such as remote control, to the hardware's.
     static func systemSecondsSinceLastInput() -> TimeInterval {
-        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
+        [CGEventSourceStateID.hidSystemState, .combinedSessionState]
+            .map { CGEventSource.secondsSinceLastEventType($0, eventType: CGEventType(rawValue: ~0)!) }
+            .min()!
     }
 
     /// The screen is locked or another user is on the console. The lock key is undocumented; absent means unlocked.

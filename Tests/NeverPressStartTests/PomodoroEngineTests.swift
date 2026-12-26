@@ -39,6 +39,27 @@ struct PomodoroEngineTests {
         guard case .working = engine.state else { Issue.record("expected working, got \(engine.state)"); return }
     }
 
+    /// A cancelled sleep sends no wake notification, so later input restarts the timer (#68).
+    @Test func inputAfterCancelledSleepRestartsTimer() {
+        let engine = PomodoroEngine()
+        var uptime: TimeInterval = 1000, lastInput: TimeInterval = 1000
+        engine.uptime = { uptime }
+        engine.secondsSinceLastInput = { uptime - lastInput }
+        engine.isAway = { false }
+        engine.reset()
+        engine.willSleep()
+        uptime += 10
+        lastInput = uptime   // the Mac may still be about to sleep
+        engine.tick()
+        #expect(engine.state == .asleep)
+        uptime += 60         // awake, but untouched since
+        engine.tick()
+        #expect(engine.state == .asleep)
+        lastInput = uptime
+        engine.tick()
+        guard case .working = engine.state else { Issue.record("expected working, got \(engine.state)"); return }
+    }
+
     /// "Focus for" runs one period of that length; the next one is the saved Work period again (#45).
     @Test func focusForIsOneOff() {
         let (engine, advance) = onBreak()

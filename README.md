@@ -21,9 +21,9 @@ For the sandboxed Mac App Store variant, run `make APP=build/AppStore/NeverPress
 
 ## Behavior
 
-- The menu bar shows a timer glyph and the time left as `mm:ss`. A pause glyph means paused, a moon means idle, "zzz" with a countdown means a long snooze, and a cup means you're on a break.
+- The menu bar shows a timer glyph and the time left as `mm:ss`. A pause glyph means paused, a walking figure means you're away and the timer has stopped, "zzz" with a countdown means a long snooze, and a cup means you're on a break.
 - The first launch opens a short welcome window saying the timer has started and where it is. Opening the app again while it runs (Finder, Spotlight) shows it again.
-- The menu has Pause/Resume, Take break now, Snooze 1 hour, Focus for (25, 40 or 60 min), Reset timer, Settings… (⌘,) and Quit.
+- The menu has Pause/Resume, Take break now, Snooze 1 hour, Focus for (25, 40 or 60 min), Reset timer, Settings… (⌘,) and Quit. If the timer stopped because you were away, the menu says why and has Start timer instead of Pause and Reset timer.
 - Focus for starts one work period of that length now. It doesn't change the Work period in Settings, so the next period after the break is back to the usual length.
 - The "Current focus" field at the top of the menu shows what you're working on next to the timer, cut to the first N characters (default 10, set by "Characters shown in menu bar" in Settings), for example `12:08 Article`. It updates as you type. Return closes the menu, Esc closes it and discards the edit. It's kept across relaunches.
 - The "Remind me at next break" field under it holds a one-off reminder. The next break screen shows it in a yellow card under "Take a break" on every display and plays the Glass sound once; VoiceOver reads it out. Done clears it. Until then it comes back on every break, and it's kept across relaunches. Idle, lock and sleep breaks don't show it. Esc discards edits to both fields.
@@ -40,8 +40,8 @@ For the sandboxed Mac App Store variant, run `make APP=build/AppStore/NeverPress
 - On the overlay, "Back to work" (or Return) and Esc start a fresh 20-minute period. "Snooze 5 min" starts a 5-minute one.
 - The overlay covers the menu bar on purpose, so the menu isn't reachable while it's up. The only ways out are Back to work, Snooze, Esc or Return, or killing the process (for example `pkill NeverPressStart` over SSH).
 - While the overlay is up, it comes back to the front every second, whenever the active Space changes (for example, when you switch into a full-screen app) and whenever displays change.
-- If there's no keyboard or mouse input for 5 minutes, that counts as a break. The timer stops and restarts at 20 minutes when input resumes. Idle time never brings up the overlay. If you were only reading or watching, the menu's "I wasn’t away" item (shown until the timer next changes state) puts the timer back where it would be had the idle time counted as work.
-- Waking from sleep, waking the screen, unlocking or switching back to the user session also restarts the timer at 20 minutes. A manual pause is kept. During a break, a lock or sleep shorter than the idle time (5 minutes) keeps the overlay up, so locking and unlocking right away doesn't skip the break.
+- If there's no keyboard or mouse input for 5 minutes, that counts as a break. Input from remote control and other software counts too. The timer stops and restarts at 20 minutes when input resumes. Idle time never brings up the overlay. If you were only reading or watching, the menu's "I wasn’t away" item (shown until the timer next changes state) puts the timer back where it would be had the idle time counted as work.
+- Waking from sleep, waking the screen, unlocking or switching back to the user session also restarts the timer at 20 minutes. If a sleep is cancelled, the next input after 30 seconds restarts it. A manual pause is kept. During a break, a lock or sleep shorter than the idle time (5 minutes) keeps the overlay up, so locking and unlocking right away doesn't skip the break.
 
 ### Why no other permissions are needed
 
@@ -51,7 +51,7 @@ Only the Calendar extension asks for a permission (full calendar access, via Eve
 | --- | --- | --- |
 | Overlay above everything | non-activating `NSPanel` at `.screenSaver` level with `.canJoinAllSpaces`, `.fullScreenAuxiliary` and `.canJoinAllApplications`. It is brought to the front every second and when the Space or frontmost app changes. It never activates the app or uses native full screen. | none |
 | Esc to dismiss, ⌘Z to undo | Carbon `RegisterEventHotKey`, registered only while the overlay is up. Esc is released while a context menu is open so it closes the menu instead. | none |
-| Idle detection | `CGEventSource.secondsSinceLastEventType(.hidSystemState, ...)` | none |
+| Idle detection | `CGEventSource.secondsSinceLastEventType(...)`, hardware and session input | none |
 | Sleep/lock detection | `NSWorkspace` and `DistributedNotificationCenter` notifications | none |
 
 ## Testing overrides
