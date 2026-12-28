@@ -11,7 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         onSnooze: { [weak self] in self?.engine.snooze() }
     )
     private var statusItem: NSStatusItem!
+    private let stoppedItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let startItem = NSMenuItem(title: "Start timer", action: #selector(reset), keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "Pause", action: #selector(togglePause), keyEquivalent: "")
+    private let resetItem = NSMenuItem(title: "Reset timer", action: #selector(reset), keyEquivalent: "")
     private let keepIdleItem = NSMenuItem(title: "", action: #selector(keepIdleAsWork), keyEquivalent: "")
     private let longSnoozeItem = NSMenuItem(title: "", action: #selector(longSnooze), keyEquivalent: "")
     private lazy var settingsWindow = SettingsWindowController()
@@ -33,12 +36,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         let menu = NSMenu()
         menu.addItem(makeFieldItem(focusField, placeholder: "Current focus", view: FocusItemView.self))
         menu.addItem(makeFieldItem(reminderField, placeholder: "Remind me at next break", view: NSView.self))
+        stoppedItem.isEnabled = false
+        menu.addItem(stoppedItem)
+        menu.addItem(startItem)
         menu.addItem(keepIdleItem)
         menu.addItem(pauseItem)
         menu.addItem(NSMenuItem(title: "Take break now", action: #selector(breakNow), keyEquivalent: ""))
         menu.addItem(longSnoozeItem)
         menu.addItem(makeFocusForItem())
-        menu.addItem(NSMenuItem(title: "Reset timer", action: #selector(reset), keyEquivalent: ""))
+        menu.addItem(resetItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem(title: "Quit Never Press Start", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -132,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         case .paused(let remaining):
             setStatus(symbol: "pause.fill", text: Self.mmss(remaining))
         case .idle, .asleep:
-            setStatus(symbol: "moon.zzz", text: "")
+            setStatus(symbol: "figure.walk", text: "")
         case .snoozed(let until):
             setStatus(symbol: "zzz", text: Self.mmss(until.timeIntervalSinceNow))
         case .overlay:
@@ -183,6 +189,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         if let deadline = engine.idleWorkDeadline {
             keepIdleItem.title = "I wasn’t away: back to \(Self.mmss(deadline.timeIntervalSinceNow))"
         }
+        // Set only here: opening the menu is input, so the timer can restart while it's open.
+        let reason = Self.stoppedReason(engine)
+        stoppedItem.title = reason ?? ""
+        stoppedItem.isHidden = reason == nil
+        startItem.isHidden = reason == nil
+        pauseItem.isHidden = reason != nil
+        resetItem.isHidden = reason != nil   // same as Start timer
+        engine.userSeen()
         longSnoozeItem.title = "Snooze \(Self.duration(engine.longSnoozeSeconds))"
         focusAtOpen = focus
         reminderAtOpen = reminder.text
@@ -247,6 +261,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSText
         "x": #selector(NSText.cut(_:)), "v": #selector(NSText.paste(_:)),
         "z": Selector(("undo:")), "Z": Selector(("redo:")),
     ]
+
+    /// Why the timer stopped by itself; nil unless the user counts as away.
+    static func stoppedReason(_ engine: PomodoroEngine) -> String? {
+        switch engine.state {
+        case .idle where engine.idleIsBreak: return "Timer stopped: no input for \(duration(engine.idleSeconds))"
+        case .idle: return "Timer stopped: screen locked or off"
+        case .asleep: return "Timer stopped: Mac went to sleep"
+        default: return nil
+        }
+    }
 
     /// "1 hour", "2 hours", "20 min", "20 s".
     private static func duration(_ seconds: TimeInterval) -> String {
